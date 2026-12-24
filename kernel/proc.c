@@ -132,6 +132,13 @@ found:
     return 0;
   }
 
+  // get page
+  if((p->usyscall = (struct usyscall *)kalloc()) == 0){
+    freeproc(p);
+    release(&p->lock);
+    return 0;
+  }
+
   // An empty user page table.
   p->pagetable = proc_pagetable(p);
   if(p->pagetable == 0){
@@ -139,6 +146,12 @@ found:
     release(&p->lock);
     return 0;
   }
+
+  // clear
+  memset(p->usyscall,0,PGSIZE);
+
+  // store pid of page by pointing to the address of page from kalloc()
+  p->usyscall->pid = p->pid; 
 
   // Set up new context to start executing at forkret,
   // which returns to user space.
@@ -158,6 +171,9 @@ freeproc(struct proc *p)
   if(p->trapframe)
     kfree((void*)p->trapframe);
   p->trapframe = 0;
+  if(p->usyscall)
+    kfree((void*)p->usyscall);
+  p->usyscall = 0;
   if(p->pagetable)
     proc_freepagetable(p->pagetable, p->sz);
   p->pagetable = 0;
@@ -202,6 +218,18 @@ proc_pagetable(struct proc *p)
     return 0;
   }
 
+  // int mappages(pagetable_t pagetable, uint64 va, uint64 size, uint64 pa, int perm)
+
+  // map page at USYSCALL
+  // flags : user-read permission and without user-write or execute permission (PTE_R | PTE_U)
+  if(mappages(pagetable, USYSCALL, PGSIZE,
+              (uint64)(p->usyscall), PTE_R | PTE_U) < 0){
+    uvmunmap(pagetable, TRAMPOLINE, 1, 0);
+    uvmunmap(pagetable, TRAPFRAME, 1, 0);
+    uvmfree(pagetable, 0);
+    return 0;
+  }
+
   return pagetable;
 }
 
@@ -212,6 +240,8 @@ proc_freepagetable(pagetable_t pagetable, uint64 sz)
 {
   uvmunmap(pagetable, TRAMPOLINE, 1, 0);
   uvmunmap(pagetable, TRAPFRAME, 1, 0);
+  // free usyscall
+  uvmunmap(pagetable, USYSCALL, 1, 0);
   uvmfree(pagetable, sz);
 }
 
