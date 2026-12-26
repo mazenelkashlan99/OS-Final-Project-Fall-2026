@@ -448,29 +448,59 @@ bmap(struct inode *ip, uint bn)
 void
 itrunc(struct inode *ip)
 {
-  int i, j;
-  struct buf *bp;
-  uint *a;
+  int x, y, z;
+  struct buf *bp, *bp2;
+  uint *a, *a2;
 
-  for(i = 0; i < NDIRECT; i++){
-    if(ip->addrs[i]){
-      bfree(ip->dev, ip->addrs[i]);
-      ip->addrs[i] = 0;
+  // Free the direct blocks
+  for(x = 0; x < NDIRECT; x++){
+    if(ip->addrs[x]){
+      bfree(ip->dev, ip->addrs[x]);
+      ip->addrs[x] = 0;
     }
   }
 
+  // 2. Freeing the single indirect blocks
   if(ip->addrs[NDIRECT]){
     bp = bread(ip->dev, ip->addrs[NDIRECT]);
     a = (uint*)bp->data;
-    for(j = 0; j < NINDIRECT; j++){
-      if(a[j])
-        bfree(ip->dev, a[j]);
+    for(y = 0; y < NINDIRECT; y++){
+      if(a[y])
+        bfree(ip->dev, a[y]);
     }
     brelse(bp);
     bfree(ip->dev, ip->addrs[NDIRECT]);
     ip->addrs[NDIRECT] = 0;
   }
 
+  // 3. Freeing the double indirect blocks
+  if(ip->addrs[NDIRECT+1]){
+    bp = bread(ip->dev, ip->addrs[NDIRECT+1]);
+    a = (uint*)bp->data;
+
+    // awel level for indirect blocks
+    for(y = 0; y < NINDIRECT; y++){
+      if(a[y]){
+        bp2 = bread(ip->dev, a[y]);
+        a2 = (uint*)bp2->data;
+
+        // Free data blocks (the 2nd level)
+        for(z = 0; z < NINDIRECT; z++){
+          if(a2[z])
+            bfree(ip->dev, a2[z]);
+        }
+
+        brelse(bp2); // Release tani block buffer
+        bfree(ip->dev, a[y]); // Dlwa2ti it's safe to free the normal block
+      }
+    }
+
+    brelse(bp);
+    bfree(ip->dev, ip->addrs[NDIRECT+1]);
+    ip->addrs[NDIRECT+1] = 0;
+  }
+
+  // 4. Update node on disk and reset the size of file
   ip->size = 0;
   iupdate(ip);
 }
