@@ -439,6 +439,52 @@ bmap(struct inode *ip, uint bn)
     brelse(bp);
     return addr;
   }
+  bn -= NINDIRECT;
+
+  if(bn < NDINDIRECT){
+    // Load doubly-indirect block, allocating if necessary zay fo2 exactly
+    if((addr = ip->addrs[NDIRECT+1]) == 0){
+      addr = balloc(ip->dev);
+      if(addr == 0)
+        return 0;
+      ip->addrs[NDIRECT+1] = addr;
+    }
+    bp = bread(ip->dev, addr);
+    a = (uint*)bp->data;
+
+    //new stuff
+
+    //calc of positions of entries
+    uint singleIND_idx = bn / NINDIRECT; 
+    uint dataBlock_idx = bn % NINDIRECT;
+
+    //getting the signleIND block address first and allocating it if not existing
+    if((addr = a[singleIND_idx]) == 0){ 
+      addr = balloc(ip->dev);
+      if(addr == 0){ //this check is to prevent further access if addr == 0 (no disk space)to prevent corruption of data
+        brelse(bp);
+        return 0;
+      }
+      a[singleIND_idx] = addr;
+      log_write(bp);
+    }
+    brelse(bp);
+
+    // Load singleIND block
+    bp = bread(ip->dev, addr);
+    a = (uint*)bp->data;
+    // getting the dataBlock address and allocate if not existing
+    if((addr = a[dataBlock_idx]) == 0){
+      addr = balloc(ip->dev);
+      if(addr){
+        a[dataBlock_idx] = addr; //put the dataBlock address in the singleIND block entries 
+        log_write(bp);
+      }
+    }
+
+    brelse(bp);
+    return addr;
+  }
 
   panic("bmap: out of range");
 }
